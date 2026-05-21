@@ -504,7 +504,7 @@ tbody td { padding: 12px 14px; font-size: 13px; vertical-align: middle; }
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 10px 13px;
-  font-size: 13px;
+  font-size: 16px; /* MUST be 16px — prevents iOS/Android auto-zoom on focus */
   color: var(--text-primary);
   outline: none;
   width: 100%;
@@ -893,7 +893,7 @@ tbody td { padding: 12px 14px; font-size: 13px; vertical-align: middle; }
 .price-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .price-row:last-child { border-bottom: none; }
 .price-label { flex: 1; font-size: 13px; font-weight: 500; min-width: 120px; }
-.price-input { width: 110px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 13px; color: var(--text-primary); outline: none; }
+.price-input { width: 110px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 16px; color: var(--text-primary); outline: none; -webkit-appearance: none; }
 .price-input:focus { border-color: var(--accent); }
 /* Toggle */
 .toggle { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
@@ -914,7 +914,7 @@ tbody td { padding: 12px 14px; font-size: 13px; vertical-align: middle; }
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 9px 13px 9px 36px;
-  font-size: 13px;
+  font-size: 16px; /* 16px prevents mobile zoom */
   color: var(--text-primary);
   outline: none;
   transition: border-color var(--transition), box-shadow var(--transition);
