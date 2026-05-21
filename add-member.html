@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Add Member — Fitness Dash</title>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<script src="db.js"></script><script src="utils.js"></script><script src="layout.js"></script>
+<script>
+let editId=null,imgB64=null;
+const params=new URLSearchParams(window.location.search);
+
+requireAuth(user=>{
+  editId=params.get('edit')||null;
+  Layout.render({title:editId?'Edit Member':'Add Member',user});
+  renderForm();
+  if(editId)loadEdit();
+});
+
+function renderForm(){
+  const isEdit=!!editId;
+  document.getElementById('page-content').innerHTML=`
+  <div class="page-header anim">
+    <div class="page-header-left">
+      <h1>${isEdit?'Edit Member':'Add New Member'}</h1>
+      <p>${isEdit?'Update member information below':'Fill in the form to register a new gym member'}</p>
+    </div>
+    <div class="page-header-right"><a href="members.html" class="btn btn-secondary">← Back</a></div>
+  </div>
+
+  <!-- PHOTO + ID -->
+  <div class="form-card anim">
+    <div class="form-section-header"><div class="form-section-icon">📷</div><div class="form-section-title">Profile Photo &amp; Membership ID</div></div>
+    <div class="form-section-body">
+      <div style="display:flex;align-items:center;gap:28px;flex-wrap:wrap">
+        <div class="avatar-upload-wrap">
+          <div class="avatar-circle" id="av-circle" onclick="document.getElementById('photo-inp').click()">
+            <span id="av-placeholder">👤</span>
+            <img id="av-img" src="" style="display:none;width:100%;height:100%;object-fit:cover">
+          </div>
+          <input type="file" id="photo-inp" accept="image/*" style="display:none" onchange="handlePhoto(event)">
+          <span style="font-size:11px;color:var(--text-muted)">Click to upload</span>
+        </div>
+        <div style="flex:1;min-width:220px">
+          <div class="form-group" style="margin-bottom:14px">
+            <label class="form-label">Membership ID</label>
+            <div class="id-display" id="mid-display">${isEdit?'Loading…':IDGen.membership()}</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Date Joined <span class="req">*</span></label>
+            <input type="date" id="f-dateJoined" class="form-input" value="${D.today()}" required>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PERSONAL INFO -->
+  <div class="form-card anim">
+    <div class="form-section-header"><div class="form-section-icon">👤</div><div class="form-section-title">Personal Information</div></div>
+    <div class="form-section-body">
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">Full Name <span class="req">*</span></label><input type="text" id="f-fullName" class="form-input" placeholder="e.g. John Adeyemi" required></div>
+        <div class="form-group"><label class="form-label">Gender <span class="req">*</span></label><select id="f-gender" class="form-select" required><option value="">Select gender</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other / Prefer not to say</option></select></div>
+        <div class="form-group"><label class="form-label">Phone Number <span class="req">*</span></label><input type="tel" id="f-phone" class="form-input" placeholder="e.g. 08012345678" required></div>
+        <div class="form-group"><label class="form-label">Email Address</label><input type="email" id="f-email" class="form-input" placeholder="john@example.com"></div>
+        <div class="form-group"><label class="form-label">Date of Birth</label><input type="date" id="f-dob" class="form-input"></div>
+        <div class="form-group"><label class="form-label">Emergency Contact</label><input type="text" id="f-emergencyContact" class="form-input" placeholder="Name — Phone number"></div>
+        <div class="form-group form-full"><label class="form-label">Home Address</label><input type="text" id="f-address" class="form-input" placeholder="Street, City, State"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUBSCRIPTION -->
+  <div class="form-card anim">
+    <div class="form-section-header"><div class="form-section-icon">📋</div><div class="form-section-title">Subscription Details</div></div>
+    <div class="form-section-body">
+      <div class="form-grid form-grid-3">
+        <div class="form-group"><label class="form-label">Plan <span class="req">*</span></label>
+          <select id="f-subscriptionPlan" class="form-select" required onchange="calcExp()">
+            <option value="">Select a plan</option>
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly (3 months)</option>
+            <option value="biannual">Biannual (6 months)</option>
+            <option value="annual">Annual (12 months)</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Start Date <span class="req">*</span></label><input type="date" id="f-subscriptionStart" class="form-input" value="${D.today()}" required onchange="calcExp()"></div>
+        <div class="form-group"><label class="form-label">Expiry Date</label><input type="date" id="f-subscriptionExpiry" class="form-input" readonly style="opacity:0.65"><span class="form-hint">Auto-calculated</span></div>
+        <div class="form-group"><label class="form-label">Payment Status <span class="req">*</span></label>
+          <select id="f-paymentStatus" class="form-select" required>
+            <option value="paid">Paid ✅</option>
+            <option value="pending">Pending ⏳</option>
+            <option value="overdue">Overdue ❌</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTES -->
+  <div class="form-card anim">
+    <div class="form-section-header"><div class="form-section-icon">📝</div><div class="form-section-title">Additional Notes</div></div>
+    <div class="form-section-body">
+      <div class="form-group"><label class="form-label">Notes</label><textarea id="f-notes" class="form-textarea" placeholder="Medical conditions, special instructions, referral source…" rows="3"></textarea></div>
+    </div>
+  </div>
+
+  <!-- SUBMIT -->
+  <div class="form-card anim">
+    <div class="form-actions">
+      <a href="members.html" class="btn btn-secondary">Cancel</a>
+      <button class="btn btn-primary" id="submit-btn" onclick="submitForm()">${isEdit?'💾 Save Changes':'✅ Register Member'}</button>
+    </div>
+  </div>`;
+}
+
+function handlePhoto(e){
+  const file=e.target.files[0];if(!file)return;
+  if(file.size>2*1024*1024){Toast.warning('Image must be under 2MB');return;}
+  const r=new FileReader();
+  r.onload=ev=>{
+    imgB64=ev.target.result;
+    document.getElementById('av-placeholder').style.display='none';
+    const img=document.getElementById('av-img');img.src=imgB64;img.style.display='block';
+  };
+  r.readAsDataURL(file);
+}
+
+function calcExp(){
+  const p=document.getElementById('f-subscriptionPlan')?.value;
+  const s=document.getElementById('f-subscriptionStart')?.value;
+  const e=document.getElementById('f-subscriptionExpiry');
+  if(p&&s&&e)e.value=Sub.expiry(s,p);
+}
+
+function loadEdit(){
+  const m=LocalDB.members.getById(editId);
+  if(!m){Toast.error('Member not found');window.location.href='members.html';return;}
+  document.getElementById('mid-display').textContent=m.membershipId;
+  const fields=['fullName','gender','phone','email','dob','emergencyContact','address','subscriptionPlan','subscriptionStart','subscriptionExpiry','paymentStatus','dateJoined','notes'];
+  fields.forEach(f=>{const el=document.getElementById('f-'+f);if(el&&m[f])el.value=m[f];});
+  if(m.profileImage){
+    imgB64=m.profileImage;
+    document.getElementById('av-placeholder').style.display='none';
+    const img=document.getElementById('av-img');img.src=m.profileImage;img.style.display='block';
+  }
+}
+
+function submitForm(){
+  const isEdit=!!editId;
+  const get=id=>document.getElementById(id)?.value?.trim();
+  const data={
+    fullName:get('f-fullName'),gender:get('f-gender'),phone:get('f-phone'),email:get('f-email'),
+    dob:get('f-dob'),emergencyContact:get('f-emergencyContact'),address:get('f-address'),
+    subscriptionPlan:get('f-subscriptionPlan'),subscriptionStart:get('f-subscriptionStart'),
+    subscriptionExpiry:get('f-subscriptionExpiry'),paymentStatus:get('f-paymentStatus'),
+    dateJoined:get('f-dateJoined'),notes:get('f-notes'),
+  };
+  if(imgB64)data.profileImage=imgB64;
+
+  // Validate
+  if(!data.fullName){Toast.error('Full name is required');return;}
+  if(!data.phone){Toast.error('Phone number is required');return;}
+  if(!data.subscriptionPlan){Toast.error('Please select a subscription plan');return;}
+  if(!data.subscriptionStart){Toast.error('Subscription start date is required');return;}
+  if(data.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)){Toast.error('Invalid email address');return;}
+
+  const btn=document.getElementById('submit-btn');
+  btn.disabled=true;btn.textContent=isEdit?'Saving…':'Registering…';
+  Loader.show(isEdit?'Saving changes…':'Registering member…');
+
+  setTimeout(()=>{
+    try{
+      if(isEdit){
+        LocalDB.members.update(editId,data);
+        Toast.success('Member updated successfully!');
+      }else{
+        const result=LocalDB.members.add({...data,membershipId:document.getElementById('mid-display').textContent});
+        Toast.success(`Member registered! ID: ${result.membershipId}`);
+      }
+      setTimeout(()=>{window.location.href='members.html';},700);
+    }catch(e){
+      Toast.error('Failed: '+e.message);
+      btn.disabled=false;btn.textContent=isEdit?'💾 Save Changes':'✅ Register Member';
+    }finally{Loader.hide();}
+  },400);
+}
+</script>
+</body>
+</html>

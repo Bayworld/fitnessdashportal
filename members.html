@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Members — Fitness Dash</title>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<script src="db.js"></script><script src="utils.js"></script><script src="layout.js"></script>
+<script>
+let allM=[],filtM=[],filterStatus='all',curPage=1,selMember=null;
+const PER=15;
+
+requireAuth(user=>{
+  Layout.render({title:'Members',user});
+  renderPage();
+  const p=new URLSearchParams(window.location.search);
+  if(p.get('filter')==='expired') setFilter('expired');
+  const id=p.get('id');
+  if(id){const m=LocalDB.members.getById(id);if(m){openProfile(m);history.replaceState(null,'',location.pathname);}}
+});
+
+function renderPage(){
+  document.getElementById('page-content').innerHTML=`
+  <div class="page-header anim">
+    <div class="page-header-left"><h1>Members</h1><p id="mc">Loading...</p></div>
+    <div class="page-header-right">
+      <button class="btn btn-secondary" onclick="Exporter.toCSV(filtM)">⬇ Export CSV</button>
+      <a href="add-member.html" class="btn btn-primary">➕ Add Member</a>
+    </div>
+  </div>
+  <div class="toolbar anim">
+    <div class="search-wrap"><span class="search-icon">🔍</span><input type="text" id="srch" placeholder="Search by name, phone, ID, email..." oninput="applyF()"></div>
+    <div class="filter-bar">
+      <button class="filter-chip active" onclick="setFilter('all',this)">All</button>
+      <button class="filter-chip" onclick="setFilter('active',this)">Active</button>
+      <button class="filter-chip" onclick="setFilter('expired',this)">Expired</button>
+      <button class="filter-chip" onclick="setFilter('expiring',this)">Expiring Soon</button>
+    </div>
+  </div>
+  <div class="card anim">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Member</th><th>ID</th><th>Plan</th><th>Expiry</th><th>Status</th><th>Payment</th><th>Actions</th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+    <div id="pag"></div>
+  </div>`;
+  loadM();
+}
+
+function loadM(){allM=LocalDB.members.getAll();applyF();}
+
+function applyF(){
+  const q=(document.getElementById('srch')?.value||'').toLowerCase().trim();
+  let r=allM.filter(m=>!q||(m.fullName||'').toLowerCase().includes(q)||(m.phone||'').toLowerCase().includes(q)||(m.membershipId||'').toLowerCase().includes(q)||(m.email||'').toLowerCase().includes(q));
+  if(filterStatus==='active')r=r.filter(m=>!D.isExpired(m.subscriptionExpiry)&&m.subscriptionExpiry);
+  else if(filterStatus==='expired')r=r.filter(m=>D.isExpired(m.subscriptionExpiry));
+  else if(filterStatus==='expiring')r=r.filter(m=>D.isExpiringSoon(m.subscriptionExpiry,7));
+  filtM=r;curPage=1;
+  document.getElementById('mc').textContent=`${filtM.length} of ${allM.length} members`;
+  renderT();
+}
+
+function setFilter(s,btn){
+  filterStatus=s;
+  document.querySelectorAll('.filter-chip').forEach(c=>c.classList.remove('active'));
+  if(btn)btn.classList.add('active');
+  else{const map={all:0,active:1,expired:2,expiring:3};const chips=document.querySelectorAll('.filter-chip');if(chips[map[s]])chips[map[s]].classList.add('active');}
+  applyF();
+}
+
+function renderT(){
+  const tb=document.getElementById('tb');
+  const tp=Math.ceil(filtM.length/PER);
+  const page=filtM.slice((curPage-1)*PER,curPage*PER);
+  if(!page.length){
+    tb.innerHTML=`<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">No members found</div><div class="empty-desc">Try adjusting your search or filter</div></div></td></tr>`;
+    document.getElementById('pag').innerHTML='';return;
+  }
+  tb.innerHTML=page.map(m=>{
+    const st=Sub.status(m.subscriptionExpiry);
+    const pb=m.paymentStatus==='paid'?'badge-green':m.paymentStatus==='pending'?'badge-yellow':'badge-red';
+    return `<tr onclick="openProfile(LocalDB.members.getById('${m.id}'))">
+      <td><div class="member-info"><div class="member-avatar">${m.profileImage?`<img src="${m.profileImage}">`:`${initials(m.fullName)}`}</div><div><div class="td-name">${m.fullName}</div><div style="font-size:11px;color:var(--text-muted)">${m.phone||m.email||'—'}</div></div></div></td>
+      <td class="td-id">${m.membershipId}</td>
+      <td style="text-transform:capitalize;font-size:13px">${m.subscriptionPlan||'—'}</td>
+      <td style="font-size:13px">${D.fmt(m.subscriptionExpiry,'short')}</td>
+      <td><span class="badge ${st.cls}">${st.label}</span></td>
+      <td><span class="badge ${pb}" style="text-transform:capitalize">${m.paymentStatus||'—'}</span></td>
+      <td onclick="event.stopPropagation()"><div class="actions-cell">
+        <button class="btn btn-secondary btn-sm" onclick="openProfile(LocalDB.members.getById('${m.id}'))">👁</button>
+        <a href="add-member.html?edit=${m.id}" class="btn btn-secondary btn-sm">✏️</a>
+        <button class="btn btn-danger btn-sm" onclick="confirmDel('${m.id}','${(m.fullName||'').replace(/'/g,"\\'")}')">🗑</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+  const pag=document.getElementById('pag');
+  pag.innerHTML=tp>1?`<div class="pagination"><button class="pag-btn" ${curPage===1?'disabled':''} onclick="curPage--;renderT()">‹ Prev</button><span class="pag-info">Page ${curPage} of ${tp} · ${filtM.length} members</span><button class="pag-btn" ${curPage===tp?'disabled':''} onclick="curPage++;renderT()">Next ›</button></div>`:'';
+}
+
+function openProfile(m){
+  if(!m)return; selMember=m;
+  const st=Sub.status(m.subscriptionExpiry);
+  let modal=document.getElementById('pm');
+  if(!modal){modal=document.createElement('div');modal.id='pm';modal.className='modal';document.body.appendChild(modal);}
+  modal.innerHTML=`<div class="modal-box sz-lg">
+    <div class="modal-header"><div class="modal-title">Member Profile</div><button class="modal-close" onclick="Modal.close('pm')">×</button></div>
+    <div class="modal-body">
+      <div class="profile-hero">
+        <div class="profile-photo">${m.profileImage?`<img src="${m.profileImage}">`:`${initials(m.fullName)}`}</div>
+        <div class="profile-info">
+          <div class="profile-name">${m.fullName}</div>
+          <div class="profile-id">ID: ${m.membershipId}</div>
+          <div class="profile-tags"><span class="badge ${st.cls}">${st.label}</span><span class="badge badge-purple" style="text-transform:capitalize">${m.subscriptionPlan||'No Plan'}</span><span class="badge badge-gray" style="text-transform:capitalize">${m.gender||'Unknown'}</span><span class="badge ${m.paymentStatus==='paid'?'badge-green':'badge-red'}" style="text-transform:capitalize">${m.paymentStatus||'—'}</span></div>
+        </div>
+        <div class="profile-actions">
+          <a href="add-member.html?edit=${m.id}" class="btn btn-secondary btn-sm">✏️ Edit</a>
+          <button class="btn btn-success btn-sm" onclick="openRenew('${m.id}')">🔄 Renew</button>
+          <button class="btn btn-sm" onclick="Exporter.toPDF(selMember)" style="background:var(--info-bg);color:var(--info)">🖨 Print</button>
+          <button class="btn btn-danger btn-sm" onclick="confirmDel('${m.id}','${(m.fullName||'').replace(/'/g,"\\'")}');Modal.close('pm')">🗑</button>
+        </div>
+      </div>
+      <div style="margin-bottom:20px">
+        <div class="section-label">Personal Information</div>
+        <div class="profile-grid">
+          <div class="profile-field"><div class="pf-label">Email</div><div class="pf-value">${m.email||'—'}</div></div>
+          <div class="profile-field"><div class="pf-label">Phone</div><div class="pf-value">${m.phone||'—'}</div></div>
+          <div class="profile-field"><div class="pf-label">Date of Birth</div><div class="pf-value">${D.fmt(m.dob)||'—'}</div></div>
+          <div class="profile-field"><div class="pf-label">Date Joined</div><div class="pf-value">${D.fmt(m.dateJoined)}</div></div>
+          <div class="profile-field" style="grid-column:1/-1"><div class="pf-label">Address</div><div class="pf-value">${m.address||'—'}</div></div>
+          <div class="profile-field" style="grid-column:1/-1"><div class="pf-label">Emergency Contact</div><div class="pf-value">${m.emergencyContact||'—'}</div></div>
+        </div>
+      </div>
+      <div style="margin-bottom:20px">
+        <div class="section-label">Subscription Details</div>
+        <div class="profile-grid">
+          <div class="profile-field"><div class="pf-label">Plan</div><div class="pf-value" style="text-transform:capitalize">${m.subscriptionPlan||'—'}</div></div>
+          <div class="profile-field"><div class="pf-label">Payment Status</div><div class="pf-value" style="text-transform:capitalize">${m.paymentStatus||'—'}</div></div>
+          <div class="profile-field"><div class="pf-label">Start Date</div><div class="pf-value">${D.fmt(m.subscriptionStart)}</div></div>
+          <div class="profile-field"><div class="pf-label">Expiry Date</div><div class="pf-value">${D.fmt(m.subscriptionExpiry)}</div></div>
+        </div>
+      </div>
+      ${m.notes?`<div><div class="section-label">Notes</div><div class="profile-field"><div class="pf-value">${m.notes}</div></div></div>`:''}
+    </div>
+  </div>`;
+  Modal.open('pm');
+}
+
+function confirmDel(id,name){
+  let modal=document.getElementById('dm');
+  if(!modal){modal=document.createElement('div');modal.id='dm';modal.className='modal';document.body.appendChild(modal);}
+  modal.innerHTML=`<div class="modal-box sz-sm">
+    <div class="modal-header"><div class="modal-title">Delete Member</div><button class="modal-close" onclick="Modal.close('dm')">×</button></div>
+    <div class="modal-body"><p style="margin-bottom:8px">Delete <strong>${name}</strong>?</p><p style="font-size:13px;color:var(--text-muted)">This cannot be undone.</p></div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="Modal.close('dm')">Cancel</button><button class="btn btn-danger" onclick="doDelete('${id}')">Delete</button></div>
+  </div>`;
+  Modal.open('dm');
+}
+
+function doDelete(id){LocalDB.members.remove(id);Modal.closeAll();Toast.success('Member deleted');loadM();}
+
+function openRenew(id){
+  const m=LocalDB.members.getById(id);if(!m)return;
+  let modal=document.getElementById('rm');
+  if(!modal){modal=document.createElement('div');modal.id='rm';modal.className='modal';document.body.appendChild(modal);}
+  modal.innerHTML=`<div class="modal-box sz-sm">
+    <div class="modal-header"><div class="modal-title">Renew Subscription</div><button class="modal-close" onclick="Modal.close('rm')">×</button></div>
+    <div class="modal-body">
+      <p style="margin-bottom:16px;font-size:13px;color:var(--text-secondary)">Renewing for <strong>${m.fullName}</strong></p>
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">Plan <span class="req">*</span></label>
+          <select id="rp" class="form-select" onchange="calcRenewExp()">
+            <option value="monthly" ${m.subscriptionPlan==='monthly'?'selected':''}>Monthly</option>
+            <option value="quarterly" ${m.subscriptionPlan==='quarterly'?'selected':''}>Quarterly (3 mo)</option>
+            <option value="biannual" ${m.subscriptionPlan==='biannual'?'selected':''}>Biannual (6 mo)</option>
+            <option value="annual" ${m.subscriptionPlan==='annual'?'selected':''}>Annual (12 mo)</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Start Date <span class="req">*</span></label><input type="date" id="rs" class="form-input" value="${D.today()}" onchange="calcRenewExp()"></div>
+        <div class="form-group form-full"><label class="form-label">New Expiry</label><input type="date" id="re" class="form-input" readonly style="opacity:0.7"></div>
+        <div class="form-group form-full"><label class="form-label">Payment Status</label><select id="rpay" class="form-select"><option value="paid">Paid</option><option value="pending">Pending</option></select></div>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="Modal.close('rm')">Cancel</button><button class="btn btn-success" onclick="doRenew('${id}')">✅ Renew</button></div>
+  </div>`;
+  Modal.open('rm');calcRenewExp();
+}
+function calcRenewExp(){const p=document.getElementById('rp')?.value,s=document.getElementById('rs')?.value,e=document.getElementById('re');if(p&&s&&e)e.value=Sub.expiry(s,p);}
+function doRenew(id){
+  const p=document.getElementById('rp').value,s=document.getElementById('rs').value,e=document.getElementById('re').value,pay=document.getElementById('rpay').value;
+  if(!e){Toast.error('Please fill all fields');return;}
+  LocalDB.members.update(id,{subscriptionPlan:p,subscriptionStart:s,subscriptionExpiry:e,paymentStatus:pay});
+  Modal.close('rm');Toast.success('Subscription renewed!');loadM();
+}
+</script>
+</body>
+</html>

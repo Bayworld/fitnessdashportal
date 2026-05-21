@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Settings — Fitness Dash</title>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<script src="db.js"></script><script src="utils.js"></script><script src="layout.js"></script>
+<script>
+let cu=null;
+requireAuth(user=>{
+  cu=user;
+  Layout.render({title:'Settings',user});
+  renderPage();
+});
+
+function renderPage(){
+  document.getElementById('page-content').innerHTML=`
+  <div class="page-header anim">
+    <div class="page-header-left"><h1>Settings</h1><p>Manage your gym, users, and preferences</p></div>
+  </div>
+  <div class="settings-tabs anim" id="tabs">
+    <button class="settings-tab active" onclick="switchTab('gym',this)">🏋️ Gym Info</button>
+    <button class="settings-tab" onclick="switchTab('users',this)">👥 Users</button>
+    <button class="settings-tab" onclick="switchTab('plans',this)">💳 Pricing</button>
+    <button class="settings-tab" onclick="switchTab('account',this)">🔒 My Account</button>
+    <button class="settings-tab" onclick="switchTab('appearance',this)">🎨 Appearance</button>
+  </div>
+
+  <!-- GYM INFO -->
+  <div id="tab-gym" class="tab-panel active anim">
+    <div class="settings-section">
+      <div class="settings-section-header"><div class="settings-section-title">Gym Information</div></div>
+      <div class="settings-section-body">
+        <div class="form-grid" style="margin-bottom:16px">
+          <div class="form-group"><label class="form-label">Gym Name</label><input type="text" id="s-gymName" class="form-input" placeholder="e.g. Power House Gym"></div>
+          <div class="form-group"><label class="form-label">Phone Number</label><input type="tel" id="s-gymPhone" class="form-input" placeholder="+234 800 000 0000"></div>
+          <div class="form-group"><label class="form-label">Email Address</label><input type="email" id="s-gymEmail" class="form-input" placeholder="gym@example.com"></div>
+          <div class="form-group"><label class="form-label">Website</label><input type="url" id="s-gymWebsite" class="form-input" placeholder="https://yourgym.com"></div>
+          <div class="form-group form-full"><label class="form-label">Address</label><input type="text" id="s-gymAddress" class="form-input" placeholder="Full gym address"></div>
+          <div class="form-group form-full"><label class="form-label">About / Description</label><textarea id="s-gymAbout" class="form-textarea" rows="2" placeholder="Brief description of your gym"></textarea></div>
+        </div>
+        <button class="btn btn-primary" onclick="saveGym()">💾 Save Gym Info</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- USERS -->
+  <div id="tab-users" class="tab-panel anim">
+    <div class="settings-section">
+      <div class="settings-section-header">
+        <div class="settings-section-title">Staff Accounts</div>
+        <button class="btn btn-primary btn-sm" onclick="openAddUser()">➕ Add User</button>
+      </div>
+      <div class="settings-section-body" id="users-list">Loading...</div>
+    </div>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:10px">ℹ️ Admins have full access. Secretaries can add and edit members only.</p>
+  </div>
+
+  <!-- PRICING -->
+  <div id="tab-plans" class="tab-panel anim">
+    <div class="settings-section">
+      <div class="settings-section-header"><div class="settings-section-title">Subscription Plan Prices (₦)</div></div>
+      <div class="settings-section-body">
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px">Used for revenue estimates in Analytics. Doesn't affect billing.</p>
+        ${['monthly','quarterly','biannual','annual'].map(p=>`
+        <div class="price-row">
+          <div class="price-label">${p==='biannual'?'Biannual (6 months)':p==='quarterly'?'Quarterly (3 months)':p==='annual'?'Annual (12 months)':'Monthly'}</div>
+          <div style="display:flex;align-items:center;gap:6px"><span style="font-size:13px;color:var(--text-muted)">₦</span><input type="number" class="price-input" id="price-${p}" placeholder="0" min="0"></div>
+        </div>`).join('')}
+        <div style="margin-top:18px"><button class="btn btn-primary" onclick="savePrices()">💾 Save Prices</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACCOUNT -->
+  <div id="tab-account" class="tab-panel anim">
+    <div class="settings-section">
+      <div class="settings-section-header"><div class="settings-section-title">My Profile</div></div>
+      <div class="settings-section-body">
+        <div class="form-grid" style="max-width:480px;margin-bottom:16px">
+          <div class="form-group"><label class="form-label">Display Name</label><input type="text" id="s-displayName" class="form-input" value="${cu?.displayName||''}" placeholder="Your name"></div>
+          <div class="form-group"><label class="form-label">Email</label><input type="email" class="form-input" value="${cu?.email||''}" readonly style="opacity:0.6"></div>
+          <div class="form-group"><label class="form-label">Role</label><input type="text" class="form-input" value="${cu?.role==='admin'?'Admin':'Secretary'}" readonly style="opacity:0.6"></div>
+        </div>
+        <button class="btn btn-primary" onclick="saveProfile()">💾 Save Profile</button>
+      </div>
+    </div>
+    <div class="settings-section" style="margin-top:16px">
+      <div class="settings-section-header"><div class="settings-section-title">Change Password</div></div>
+      <div class="settings-section-body">
+        <div style="display:flex;flex-direction:column;gap:13px;max-width:380px">
+          <div class="form-group"><label class="form-label">Current Password</label><input type="password" id="s-curPass" class="form-input" placeholder="Enter current password"></div>
+          <div class="form-group"><label class="form-label">New Password</label><input type="password" id="s-newPass" class="form-input" placeholder="Min 6 characters"></div>
+          <div class="form-group"><label class="form-label">Confirm New Password</label><input type="password" id="s-confPass" class="form-input" placeholder="Re-enter new password"></div>
+          <button class="btn btn-secondary" onclick="changePass()" style="align-self:flex-start">🔒 Update Password</button>
+        </div>
+      </div>
+    </div>
+    <div class="settings-section" style="margin-top:16px;border-color:rgba(255,77,109,0.3)">
+      <div class="settings-section-header" style="background:var(--danger-bg)"><div class="settings-section-title" style="color:var(--danger)">⚠️ Danger Zone</div></div>
+      <div class="settings-section-body">
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:14px">Permanently delete all member data from this device. This cannot be undone.</p>
+        <button class="btn btn-danger" onclick="clearAllData()">🗑 Clear All Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APPEARANCE -->
+  <div id="tab-appearance" class="tab-panel anim">
+    <div class="settings-section">
+      <div class="settings-section-header"><div class="settings-section-title">Theme &amp; Display</div></div>
+      <div class="settings-section-body">
+        <div class="settings-row">
+          <div class="settings-row-info"><div class="settings-row-label">Dark Mode</div><div class="settings-row-desc">Toggle between dark and light interface</div></div>
+          <label class="toggle"><input type="checkbox" id="dark-toggle" onchange="Theme.toggle()" ${(localStorage.getItem('fd-theme')||'dark')==='dark'?'checked':''}><span class="toggle-slider"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-info"><div class="settings-row-label">Expiry Alerts on Dashboard</div><div class="settings-row-desc">Show warnings for expiring subscriptions</div></div>
+          <label class="toggle"><input type="checkbox" id="alerts-toggle" onchange="localStorage.setItem('fd-alerts',this.checked)" ${localStorage.getItem('fd-alerts')!=='false'?'checked':''}><span class="toggle-slider"></span></label>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-info"><div class="settings-row-label">Members Per Page</div><div class="settings-row-desc">Table rows per page in the Members section</div></div>
+          <select class="form-select" style="width:100px" id="per-page" onchange="localStorage.setItem('fd-perPage',this.value)">
+            <option value="10" ${localStorage.getItem('fd-perPage')==='10'?'selected':''}>10</option>
+            <option value="15" ${(!localStorage.getItem('fd-perPage')||localStorage.getItem('fd-perPage')==='15')?'selected':''}>15</option>
+            <option value="25" ${localStorage.getItem('fd-perPage')==='25'?'selected':''}>25</option>
+            <option value="50" ${localStorage.getItem('fd-perPage')==='50'?'selected':''}>50</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD USER MODAL -->
+  <div id="add-user-modal" class="modal">
+    <div class="modal-box sz-sm">
+      <div class="modal-header"><div class="modal-title">Add Staff Account</div><button class="modal-close" onclick="Modal.close('add-user-modal')">×</button></div>
+      <div class="modal-body">
+        <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px">Create a login for a new staff member.</p>
+        <div style="display:flex;flex-direction:column;gap:13px">
+          <div class="form-group"><label class="form-label">Display Name <span class="req">*</span></label><input type="text" id="nu-name" class="form-input" placeholder="e.g. Sarah Johnson"></div>
+          <div class="form-group"><label class="form-label">Email Address <span class="req">*</span></label><input type="email" id="nu-email" class="form-input" placeholder="sarah@gym.com"></div>
+          <div class="form-group"><label class="form-label">Password <span class="req">*</span></label><input type="password" id="nu-pass" class="form-input" placeholder="Min 6 characters"></div>
+          <div class="form-group"><label class="form-label">Role <span class="req">*</span></label><select id="nu-role" class="form-select"><option value="secretary">Secretary</option><option value="admin">Admin</option></select></div>
+        </div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" onclick="Modal.close('add-user-modal')">Cancel</button><button class="btn btn-primary" onclick="createUser()">➕ Create Account</button></div>
+    </div>
+  </div>`;
+
+  loadSettings();
+  loadUsers();
+}
+
+function switchTab(tab,btn){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.settings-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('tab-'+tab).classList.add('active');
+  if(btn)btn.classList.add('active');
+}
+
+function loadSettings(){
+  const s=LocalDB.settings.get();
+  ['gymName','gymPhone','gymEmail','gymWebsite','gymAddress','gymAbout'].forEach(f=>{
+    const el=document.getElementById('s-'+f);if(el&&s[f])el.value=s[f];
+  });
+  const p=s.prices||{monthly:5000,quarterly:13500,biannual:25000,annual:48000};
+  ['monthly','quarterly','biannual','annual'].forEach(k=>{
+    const el=document.getElementById('price-'+k);if(el)el.value=p[k]||'';
+  });
+}
+
+function saveGym(){
+  const get=id=>document.getElementById(id)?.value?.trim();
+  LocalDB.settings.save({gymName:get('s-gymName'),gymPhone:get('s-gymPhone'),gymEmail:get('s-gymEmail'),gymWebsite:get('s-gymWebsite'),gymAddress:get('s-gymAddress'),gymAbout:get('s-gymAbout')});
+  Toast.success('Gym info saved!');
+}
+
+function savePrices(){
+  const prices={};
+  ['monthly','quarterly','biannual','annual'].forEach(k=>{const v=document.getElementById('price-'+k)?.value;if(v)prices[k]=parseInt(v);});
+  LocalDB.settings.save({prices});Toast.success('Prices saved!');
+}
+
+function saveProfile(){
+  const name=document.getElementById('s-displayName').value.trim();
+  if(!name){Toast.error('Display name is required');return;}
+  LocalDB.users.update(cu.id,{displayName:name});
+  LocalDB.auth.updateSession({displayName:name});
+  Toast.success('Profile updated!');
+}
+
+function changePass(){
+  const cur=document.getElementById('s-curPass').value;
+  const np=document.getElementById('s-newPass').value;
+  const cp=document.getElementById('s-confPass').value;
+  if(!cur){Toast.error('Enter your current password');return;}
+  const user=LocalDB.users.getById(cu.id);
+  if(!user||user.password!==btoa(cur)){Toast.error('Current password is incorrect');return;}
+  if(!np||np.length<6){Toast.error('New password must be at least 6 characters');return;}
+  if(np!==cp){Toast.error('Passwords do not match');return;}
+  LocalDB.users.update(cu.id,{password:btoa(np)});
+  document.getElementById('s-curPass').value='';
+  document.getElementById('s-newPass').value='';
+  document.getElementById('s-confPass').value='';
+  Toast.success('Password updated successfully!');
+}
+
+function clearAllData(){
+  if(!confirm('Delete ALL member data permanently? This cannot be undone.'))return;
+  localStorage.removeItem('fd_members');
+  Toast.success('All member data cleared');
+}
+
+function loadUsers(){
+  const el=document.getElementById('users-list');if(!el)return;
+  const users=LocalDB.users.getAll();
+  if(!users.length){el.innerHTML='<div class="empty-state" style="padding:24px"><div class="empty-icon">👥</div><div class="empty-title">No users</div></div>';return;}
+  el.innerHTML=users.map(u=>`
+  <div class="user-row">
+    <div class="user-avatar" style="background:${u.role==='admin'?'var(--accent)':'var(--success)'}">${initials(u.displayName||u.email||'U')}</div>
+    <div class="user-info"><div class="user-name">${u.displayName||'Unnamed'}</div><div class="user-email">${u.email||'—'}</div></div>
+    <span class="badge ${u.role==='admin'?'badge-purple':'badge-blue'}" style="text-transform:capitalize">${u.role}</span>
+    ${u.id!==cu.id?`<button class="btn btn-danger btn-sm" onclick="removeUser('${u.id}','${(u.displayName||'').replace(/'/g,"\\'")}')">Remove</button>`:`<span style="font-size:12px;color:var(--text-muted)">(You)</span>`}
+  </div>`).join('');
+}
+
+function openAddUser(){Modal.open('add-user-modal');}
+
+function createUser(){
+  const name=document.getElementById('nu-name').value.trim();
+  const email=document.getElementById('nu-email').value.trim();
+  const pass=document.getElementById('nu-pass').value;
+  const role=document.getElementById('nu-role').value;
+  if(!name||!email||!pass){Toast.error('All fields are required');return;}
+  if(pass.length<6){Toast.error('Password must be at least 6 characters');return;}
+  if(LocalDB.users.findByEmail(email)){Toast.error('An account with this email already exists');return;}
+  LocalDB.users.add({displayName:name,email,password:btoa(pass),role});
+  Modal.close('add-user-modal');
+  document.getElementById('nu-name').value='';document.getElementById('nu-email').value='';document.getElementById('nu-pass').value='';
+  Toast.success(`Account created for ${name}`);loadUsers();
+}
+
+function removeUser(id,name){
+  if(!confirm(`Remove "${name}"? They will lose access immediately.`))return;
+  LocalDB.users.remove(id);Toast.success(`${name} removed`);loadUsers();
+}
+</script>
+</body>
+</html>

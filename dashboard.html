@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Dashboard — Fitness Dash</title>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="db.js"></script><script src="utils.js"></script><script src="layout.js"></script>
+<script>
+requireAuth(user=>{
+  Layout.render({title:'Dashboard',user});
+  const C=document.getElementById('page-content');
+  C.innerHTML=`
+  <div class="page-header anim">
+    <div class="page-header-left">
+      <h1>Dashboard</h1>
+      <p>${new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}</p>
+    </div>
+    <div class="page-header-right">
+      <a href="add-member.html" class="btn btn-primary">➕ Add Member</a>
+    </div>
+  </div>
+  <div class="stats-grid" id="sg"></div>
+  <div id="ea" style="margin-bottom:14px"></div>
+  <div class="quick-actions anim">
+    <a href="add-member.html" class="quick-action"><div class="qa-icon">➕</div><div class="qa-label">Add Member</div></a>
+    <a href="members.html" class="quick-action"><div class="qa-icon">👥</div><div class="qa-label">All Members</div></a>
+    <a href="analytics.html" class="quick-action"><div class="qa-icon">📈</div><div class="qa-label">Analytics</div></a>
+    <a href="members.html?filter=expired" class="quick-action"><div class="qa-icon">⏰</div><div class="qa-label">Expired</div></a>
+  </div>
+  <div class="charts-grid anim">
+    <div class="card">
+      <div class="card-header"><div class="card-title">Monthly Registrations</div><span class="badge badge-purple">Last 6 months</span></div>
+      <div class="card-body"><div class="chart-container"><canvas id="c-reg"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">Subscription Status</div></div>
+      <div class="card-body"><div class="chart-container"><canvas id="c-status"></canvas></div></div>
+    </div>
+  </div>
+  <div class="charts-grid anim">
+    <div class="card">
+      <div class="card-header"><div class="card-title">Recently Added</div><a href="members.html" class="card-link">View all →</a></div>
+      <div id="recent-list"></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">Expiring This Week</div><span class="badge badge-orange" id="exp-count">0</span></div>
+      <div id="exp-list"></div>
+    </div>
+  </div>`;
+  load();
+});
+
+let rc=null,sc=null;
+function load(){
+  const members=LocalDB.members.getAll();
+  const now=new Date();now.setHours(0,0,0,0);
+  const ms=new Date(now.getFullYear(),now.getMonth(),1);
+  let active=0,expired=0,soon=0,newM=0;
+  members.forEach(m=>{
+    const exp=m.subscriptionExpiry?new Date(m.subscriptionExpiry):null;
+    const joined=m.dateJoined?new Date(m.dateJoined):null;
+    if(exp){const d=Math.round((exp-now)/86400000);if(d<0)expired++;else{active++;if(d<=7)soon++;}}
+    if(joined&&joined>=ms)newM++;
+  });
+
+  // Stats
+  document.getElementById('sg').innerHTML=`
+  <div class="stat-card c-purple anim"><div class="stat-icon c-purple">👥</div><div class="stat-value">${members.length}</div><div class="stat-label">Total Members</div><div class="stat-change up">↑ ${newM} this month</div></div>
+  <div class="stat-card c-green anim"><div class="stat-icon c-green">✅</div><div class="stat-value">${active}</div><div class="stat-label">Active Subscriptions</div><div class="stat-change up">${Math.round((active/Math.max(members.length,1))*100)}% of members</div></div>
+  <div class="stat-card c-red anim"><div class="stat-icon c-red">❌</div><div class="stat-value">${expired}</div><div class="stat-label">Expired Subscriptions</div><div class="stat-change ${expired>0?'down':'up'}">${expired>0?'Needs renewal':'All up to date'}</div></div>
+  <div class="stat-card c-orange anim"><div class="stat-icon c-orange">⚠️</div><div class="stat-value">${soon}</div><div class="stat-label">Expiring This Week</div><div class="stat-change ${soon>0?'down':'up'}">${soon>0?'Action needed':'All good'}</div></div>`;
+
+  // Alerts
+  const ea=document.getElementById('ea');
+  const s3=members.filter(m=>D.isExpiringSoon(m.subscriptionExpiry,3));
+  const expL=members.filter(m=>D.isExpired(m.subscriptionExpiry));
+  let ah='';
+  if(s3.length)ah+=`<div class="alert alert-warning">⚠️ <strong>${s3.length} member(s)</strong> expire within 3 days: ${s3.map(m=>m.fullName).join(', ')}</div>`;
+  if(expL.length)ah+=`<div class="alert alert-danger">❌ <strong>${expL.length} member(s)</strong> have expired — <a href="members.html?filter=expired" style="color:var(--danger);font-weight:600">View & Renew →</a></div>`;
+  ea.innerHTML=ah;
+
+  // Recent
+  const rl=document.getElementById('recent-list');
+  const recent=members.slice(0,8);
+  rl.innerHTML=recent.length?recent.map(m=>{
+    const st=Sub.status(m.subscriptionExpiry);
+    return `<a href="members.html?id=${m.id}" class="list-row">
+      <div class="member-avatar">${m.profileImage?`<img src="${m.profileImage}">`:`${initials(m.fullName)}`}</div>
+      <div class="list-row-info"><div class="list-row-name">${m.fullName}</div><div class="list-row-meta">${m.membershipId} · ${D.fmt(m.dateJoined,'short')}</div></div>
+      <span class="badge ${st.cls}">${st.label}</span>
+    </a>`;
+  }).join(''):`<div class="empty-state"><div class="empty-icon">👥</div><div class="empty-title">No members yet</div><div class="empty-desc">Add your first member to get started</div></div>`;
+
+  // Expiring
+  const expW=members.filter(m=>D.isExpiringSoon(m.subscriptionExpiry,7)).sort((a,b)=>new Date(a.subscriptionExpiry)-new Date(b.subscriptionExpiry));
+  document.getElementById('exp-count').textContent=expW.length;
+  const el=document.getElementById('exp-list');
+  el.innerHTML=expW.length?expW.map(m=>{
+    const d=D.daysUntil(m.subscriptionExpiry);
+    return `<div class="expiry-row"><div><div class="expiry-name">${m.fullName}</div><div class="expiry-id">${m.membershipId}</div></div><span class="badge ${d<=1?'badge-red':d<=3?'badge-orange':'badge-yellow'}">${d===0?'Today':d===1?'Tomorrow':`${d} days`}</span></div>`;
+  }).join(''):`<div class="empty-state" style="padding:28px"><div class="empty-icon">🎉</div><div class="empty-title">None this week</div></div>`;
+
+  // Charts
+  const dk=document.documentElement.getAttribute('data-theme')==='dark';
+  const tc=dk?'#8890b0':'#585f80',gc=dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.05)',bc=dk?'#181d35':'#fff';
+  Chart.defaults.color=tc;Chart.defaults.font.family='DM Sans';
+
+  const months={};
+  for(let i=5;i>=0;i--){const d=new Date();d.setMonth(d.getMonth()-i);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;months[k]=0;}
+  members.forEach(m=>{if(!m.dateJoined)return;const d=new Date(m.dateJoined);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;if(months[k]!==undefined)months[k]++;});
+  const lbls=Object.keys(months).map(k=>{const[y,mo]=k.split('-');return new Date(y,mo-1).toLocaleDateString('en-US',{month:'short',year:'2-digit'});});
+
+  if(rc)rc.destroy();
+  rc=new Chart(document.getElementById('c-reg'),{type:'bar',data:{labels:lbls,datasets:[{label:'New Members',data:Object.values(months),backgroundColor:'rgba(108,99,255,0.7)',borderColor:'#6c63ff',borderWidth:2,borderRadius:6,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:gc},border:{display:false}},y:{grid:{color:gc},border:{display:false},ticks:{stepSize:1}}}}});
+
+  if(sc)sc.destroy();
+  sc=new Chart(document.getElementById('c-status'),{type:'doughnut',data:{labels:['Active','Expired','Expiring Soon'],datasets:[{data:[Math.max(0,active-soon),expired,soon],backgroundColor:['#22c87a','#ff4d6d','#f5a623'],borderColor:bc,borderWidth:3,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,cutout:'68%',plugins:{legend:{position:'bottom',labels:{padding:14,usePointStyle:true,pointStyleWidth:8}}}}});
+}
+</script>
+</body>
+</html>

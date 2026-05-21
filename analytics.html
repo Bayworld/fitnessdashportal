@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Analytics — Fitness Dash</title>
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="db.js"></script><script src="utils.js"></script><script src="layout.js"></script>
+<script>
+const charts={};
+requireAuth(user=>{
+  Layout.render({title:'Analytics',user});
+  document.getElementById('page-content').innerHTML=`
+  <div class="page-header anim">
+    <div class="page-header-left"><h1>Analytics &amp; Reports</h1><p>Insights into your gym's performance</p></div>
+  </div>
+  <div class="stats-grid" id="km" style="margin-bottom:20px"></div>
+  <div class="analytics-grid anim">
+    <div class="card"><div class="card-header"><div class="card-title">Monthly New Members</div><span class="badge badge-purple">Last 6 months</span></div><div class="card-body"><div class="chart-tall"><canvas id="c-monthly"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><div class="card-title">Revenue Estimate</div><span class="badge badge-green">Last 6 months</span></div><div class="card-body"><div class="chart-tall"><canvas id="c-rev"></canvas></div></div></div>
+  </div>
+  <div class="analytics-grid anim">
+    <div class="card"><div class="card-header"><div class="card-title">Active vs Expired</div></div><div class="card-body"><div class="chart-tall"><canvas id="c-status"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><div class="card-title">Plan Distribution</div></div><div class="card-body" id="plans-body" style="padding-top:16px"></div></div>
+  </div>
+  <div class="analytics-grid anim">
+    <div class="card"><div class="card-header"><div class="card-title">Gender Distribution</div></div><div class="card-body"><div style="max-width:280px;margin:0 auto;height:220px"><canvas id="c-gender"></canvas></div></div></div>
+    <div class="card"><div class="card-header"><div class="card-title">Payment Status</div></div><div class="card-body"><div style="max-width:280px;margin:0 auto;height:220px"><canvas id="c-payment"></canvas></div></div></div>
+  </div>`;
+  loadAnalytics();
+});
+
+function loadAnalytics(){
+  const members=LocalDB.members.getAll();
+  const settings=LocalDB.settings.get();
+  const prices=settings.prices||{monthly:5000,quarterly:13500,biannual:25000,annual:48000};
+  const now=new Date();now.setHours(0,0,0,0);
+  const ms=new Date(now.getFullYear(),now.getMonth(),1);
+  let active=0,expired=0,soon=0,newM=0;
+  members.forEach(m=>{
+    const exp=m.subscriptionExpiry?new Date(m.subscriptionExpiry):null;
+    const joined=m.dateJoined?new Date(m.dateJoined):null;
+    if(exp){const d=Math.round((exp-now)/86400000);if(d<0)expired++;else{active++;if(d<=7)soon++;}}
+    if(joined&&joined>=ms)newM++;
+  });
+  const retention=members.length?Math.round((active/members.length)*100):0;
+
+  // Revenue
+  const revMonths={};
+  for(let i=5;i>=0;i--){const d=new Date();d.setMonth(d.getMonth()-i);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;revMonths[k]=0;}
+  members.forEach(m=>{if(!m.subscriptionStart||m.paymentStatus!=='paid')return;const d=new Date(m.subscriptionStart);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;if(revMonths[k]!==undefined)revMonths[k]+=(prices[m.subscriptionPlan]||0);});
+  const totalRev=Object.values(revMonths).reduce((a,b)=>a+b,0);
+
+  // Key metrics
+  document.getElementById('km').innerHTML=`
+  <div class="metric-card anim"><div class="metric-label">Total Members</div><div class="metric-value">${members.length}</div><div class="metric-sub">All time</div></div>
+  <div class="metric-card anim"><div class="metric-label">Active Members</div><div class="metric-value" style="color:var(--success)">${active}</div><div class="metric-sub">${retention}% retention rate</div></div>
+  <div class="metric-card anim"><div class="metric-label">Expired Members</div><div class="metric-value" style="color:var(--danger)">${expired}</div><div class="metric-sub">Needs renewal</div></div>
+  <div class="metric-card anim"><div class="metric-label">New This Month</div><div class="metric-value" style="color:var(--accent)">${newM}</div><div class="metric-sub">Current month</div></div>
+  <div class="metric-card anim"><div class="metric-label">Est. 6-Month Revenue</div><div class="metric-value" style="color:var(--success)">₦${totalRev.toLocaleString()}</div><div class="metric-sub">Paid subs only</div></div>
+  <div class="metric-card anim"><div class="metric-label">Expiring This Week</div><div class="metric-value" style="color:var(--warning)">${soon}</div><div class="metric-sub">Within 7 days</div></div>`;
+
+  const dk=document.documentElement.getAttribute('data-theme')==='dark';
+  const tc=dk?'#8890b0':'#585f80',gc=dk?'rgba(255,255,255,0.05)':'rgba(0,0,0,0.05)',bc=dk?'#181d35':'#fff';
+  Chart.defaults.color=tc;Chart.defaults.font.family='DM Sans';
+
+  // Monthly registrations
+  const regM={};
+  for(let i=5;i>=0;i--){const d=new Date();d.setMonth(d.getMonth()-i);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;regM[k]=0;}
+  members.forEach(m=>{if(!m.dateJoined)return;const d=new Date(m.dateJoined);const k=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;if(regM[k]!==undefined)regM[k]++;});
+  const mLbls=Object.keys(regM).map(k=>{const[y,mo]=k.split('-');return new Date(y,mo-1).toLocaleDateString('en-US',{month:'short',year:'2-digit'});});
+
+  if(charts.monthly)charts.monthly.destroy();
+  charts.monthly=new Chart(document.getElementById('c-monthly'),{type:'line',data:{labels:mLbls,datasets:[{label:'Members',data:Object.values(regM),borderColor:'#6c63ff',backgroundColor:'rgba(108,99,255,0.1)',borderWidth:2.5,fill:true,tension:0.4,pointBackgroundColor:'#6c63ff',pointBorderColor:bc,pointBorderWidth:2,pointRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:gc},border:{display:false}},y:{grid:{color:gc},border:{display:false},ticks:{stepSize:1}}}}});
+
+  if(charts.rev)charts.rev.destroy();
+  charts.rev=new Chart(document.getElementById('c-rev'),{type:'bar',data:{labels:Object.keys(revMonths).map(k=>{const[y,mo]=k.split('-');return new Date(y,mo-1).toLocaleDateString('en-US',{month:'short',year:'2-digit'});}),datasets:[{label:'Revenue',data:Object.values(revMonths),backgroundColor:'rgba(34,200,122,0.7)',borderColor:'#22c87a',borderWidth:2,borderRadius:6,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:gc},border:{display:false}},y:{grid:{color:gc},border:{display:false},ticks:{callback:v=>'₦'+(v>=1000?(v/1000).toFixed(0)+'k':v)}}}}});
+
+  if(charts.status)charts.status.destroy();
+  charts.status=new Chart(document.getElementById('c-status'),{type:'doughnut',data:{labels:['Active','Expired','Expiring Soon'],datasets:[{data:[Math.max(0,active-soon),expired,soon],backgroundColor:['#22c87a','#ff4d6d','#f5a623'],borderColor:bc,borderWidth:3,hoverOffset:8}]},options:{responsive:true,maintainAspectRatio:false,cutout:'65%',plugins:{legend:{position:'bottom',labels:{padding:18,usePointStyle:true}}}}});
+
+  // Plan distribution
+  const planCounts={monthly:0,quarterly:0,biannual:0,annual:0};
+  members.forEach(m=>{if(m.subscriptionPlan)planCounts[m.subscriptionPlan]=(planCounts[m.subscriptionPlan]||0)+1;});
+  const maxP=Math.max(...Object.values(planCounts),1);
+  const planColors={monthly:'#6c63ff',quarterly:'#22c87a',biannual:'#f5a623',annual:'#3ecfff'};
+  document.getElementById('plans-body').innerHTML=Object.entries(planCounts).sort((a,b)=>b[1]-a[1]).map(([p,c])=>`
+  <div class="plan-bar-wrap">
+    <div class="plan-bar-label" style="color:${planColors[p]}">${p.charAt(0).toUpperCase()+p.slice(1)}</div>
+    <div class="plan-bar-track"><div class="plan-bar-fill" style="width:${(c/maxP)*100}%;background:${planColors[p]}"></div></div>
+    <div class="plan-bar-count">${c}</div>
+  </div>`).join('');
+
+  // Gender
+  const gc2={male:0,female:0,other:0};
+  members.forEach(m=>{if(m.gender)gc2[m.gender]=(gc2[m.gender]||0)+1;});
+  if(charts.gender)charts.gender.destroy();
+  charts.gender=new Chart(document.getElementById('c-gender'),{type:'pie',data:{labels:['Male','Female','Other'],datasets:[{data:[gc2.male,gc2.female,gc2.other],backgroundColor:['#6c63ff','#ff4d6d','#f5a623'],borderColor:bc,borderWidth:3,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{padding:14,usePointStyle:true}}}}});
+
+  // Payment status
+  const pc={paid:0,pending:0,overdue:0};
+  members.forEach(m=>{if(m.paymentStatus)pc[m.paymentStatus]=(pc[m.paymentStatus]||0)+1;});
+  if(charts.payment)charts.payment.destroy();
+  charts.payment=new Chart(document.getElementById('c-payment'),{type:'pie',data:{labels:['Paid','Pending','Overdue'],datasets:[{data:[pc.paid,pc.pending,pc.overdue],backgroundColor:['#22c87a','#f5a623','#ff4d6d'],borderColor:bc,borderWidth:3,hoverOffset:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{padding:14,usePointStyle:true}}}}});
+}
+</script>
+</body>
+</html>
